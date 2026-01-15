@@ -1,0 +1,878 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@/components/ui/tabs";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+
+const STORAGE_KEYS = {
+  accessKeyId: "aliyun:accessKeyId",
+  accessKeySecret: "aliyun:accessKeySecret",
+  regionId: "aliyun:regionId",
+  billingCycle: "aliyun:billingCycle",
+} as const;
+
+const DEFAULT_REGION_ID = "cn-hangzhou";
+
+const getDefaultBillingCycle = () => {
+  const date = new Date();
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  return `${year}-${month}`;
+};
+
+const getBillingCycleParts = (cycle: string) => {
+  const match = /^(\d{4})-(\d{2})$/.exec(cycle);
+  if (!match) {
+    return null;
+  }
+  return { year: match[1], month: match[2] };
+};
+
+const pad2 = (value: number) => String(value).padStart(2, "0");
+
+const formatDateTime = (value?: string | number | Date | null) => {
+  if (!value) {
+    return "-";
+  }
+
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    const dateTimeMatch =
+      /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})$/.exec(trimmed);
+    if (dateTimeMatch) {
+      return `${dateTimeMatch[1]} ${dateTimeMatch[2]}`;
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      return `${trimmed} 00:00:00`;
+    }
+  }
+
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "-";
+  }
+
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(
+    date.getDate()
+  )} ${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(
+    date.getSeconds()
+  )}`;
+};
+
+const currencyFormatter = new Intl.NumberFormat("zh-CN", {
+  style: "currency",
+  currency: "CNY",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+const formatCurrency = (value?: number | string | null) => {
+  if (value === null || value === undefined || value === "") {
+    return "-";
+  }
+  const numericValue = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(numericValue)) {
+    return "-";
+  }
+  return currencyFormatter.format(numericValue);
+};
+
+type ApiResponse<T> = {
+  data?: T;
+  requestId?: string;
+  message?: string;
+  code?: string;
+  error?: string;
+};
+
+type CashCoupon = {
+  cashCouponId?: number;
+  cashCouponNo?: string;
+  balance?: string;
+  nominalValue?: string;
+  status?: string;
+  expiryTime?: string;
+  applicableProducts?: string;
+  description?: string;
+  Description?: string;
+};
+
+type CashCouponData = {
+  cashCoupon?: CashCoupon[];
+};
+
+type ResourcePackageInstance = {
+  instanceId?: string;
+  commodityCode?: string;
+  packageType?: string;
+  totalAmount?: string;
+  totalAmountUnit?: string;
+  remainingAmount?: string;
+  remainingAmountUnit?: string;
+  expiryTime?: string;
+  status?: string;
+  region?: string;
+};
+
+type ResourcePackageData = {
+  instances?: {
+    instance?: ResourcePackageInstance[];
+  };
+  pageNum?: string;
+  pageSize?: string;
+  totalCount?: string;
+};
+
+type InstanceBillItem = {
+  productName?: string;
+  instanceID?: string;
+  pretaxGrossAmount?: number;
+  afterDiscountAmount?: number;
+  deductedByCoupons?: number;
+};
+
+type InstanceBillData = {
+  items?: InstanceBillItem[];
+};
+
+const requestJson = async <T,>(
+  url: string,
+  payload: Record<string, unknown>
+): Promise<T> => {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+
+  const data = (await response.json()) as T & { error?: string };
+
+  if (!response.ok) {
+    throw new Error("请求失败，请稍后重试。");
+  }
+
+  return data;
+};
+
+export default function Home() {
+  const defaultBillingCycle = getDefaultBillingCycle();
+  const defaultCycleParts = getBillingCycleParts(defaultBillingCycle);
+  const [accessKeyId, setAccessKeyId] = useState("");
+  const [accessKeySecret, setAccessKeySecret] = useState("");
+  const [regionId, setRegionId] = useState(DEFAULT_REGION_ID);
+  const [billingCycle, setBillingCycle] = useState(defaultBillingCycle);
+  const [billingYearInput, setBillingYearInput] = useState(
+    defaultCycleParts?.year ?? ""
+  );
+  const [billingMonthInput, setBillingMonthInput] = useState(
+    defaultCycleParts?.month ?? ""
+  );
+  const [savedAt, setSavedAt] = useState<string | null>(null);
+  const [credentialsSaved, setCredentialsSaved] = useState(false);
+  const [activeTab, setActiveTab] = useState("bills");
+  const [afterDiscountSort, setAfterDiscountSort] = useState<"desc" | "asc">(
+    "desc"
+  );
+
+  const [cashCoupons, setCashCoupons] = useState<CashCoupon[]>([]);
+  const [resourcePackages, setResourcePackages] = useState<
+    ResourcePackageInstance[]
+  >([]);
+  const [instanceBills, setInstanceBills] = useState<InstanceBillItem[]>([]);
+  const loadCashCouponsRef = useRef<() => Promise<void>>(
+    () => Promise.resolve()
+  );
+  const loadResourcePackagesRef = useRef<() => Promise<void>>(
+    () => Promise.resolve()
+  );
+  const loadInstanceBillsRef = useRef<() => Promise<void>>(
+    () => Promise.resolve()
+  );
+
+  const [loading, setLoading] = useState({
+    coupons: false,
+    packages: false,
+    bills: false,
+  });
+  const [errors, setErrors] = useState({
+    coupons: "",
+    packages: "",
+    bills: "",
+  });
+
+  useEffect(() => {
+    const storedAccessKeyId = localStorage.getItem(STORAGE_KEYS.accessKeyId);
+    const storedAccessKeySecret = localStorage.getItem(
+      STORAGE_KEYS.accessKeySecret
+    );
+    const storedRegionId = localStorage.getItem(STORAGE_KEYS.regionId);
+    const storedBillingCycle = localStorage.getItem(STORAGE_KEYS.billingCycle);
+
+    if (storedAccessKeyId) {
+      setAccessKeyId(storedAccessKeyId);
+    }
+
+    if (storedAccessKeySecret) {
+      setAccessKeySecret(storedAccessKeySecret);
+    }
+
+    if (storedRegionId) {
+      setRegionId(storedRegionId);
+    }
+
+    if (storedBillingCycle) {
+      const parts = getBillingCycleParts(storedBillingCycle);
+      if (parts) {
+        setBillingCycle(storedBillingCycle);
+        setBillingYearInput(parts.year);
+        setBillingMonthInput(parts.month);
+      }
+    }
+
+    if (storedAccessKeyId && storedAccessKeySecret) {
+      setCredentialsSaved(true);
+    }
+  }, []);
+
+  const hasCredentials = Boolean(accessKeyId && accessKeySecret);
+
+  const basePayload = useMemo(
+    () => ({
+      accessKeyId,
+      accessKeySecret,
+      regionId,
+    }),
+    [accessKeyId, accessKeySecret, regionId]
+  );
+
+  const handleSave = () => {
+    localStorage.setItem(STORAGE_KEYS.accessKeyId, accessKeyId);
+    localStorage.setItem(STORAGE_KEYS.accessKeySecret, accessKeySecret);
+    localStorage.setItem(STORAGE_KEYS.regionId, regionId || DEFAULT_REGION_ID);
+    localStorage.setItem(STORAGE_KEYS.billingCycle, billingCycle);
+    setSavedAt(new Date().toISOString());
+    setCredentialsSaved(true);
+  };
+
+  const handleClear = () => {
+    localStorage.removeItem(STORAGE_KEYS.accessKeyId);
+    localStorage.removeItem(STORAGE_KEYS.accessKeySecret);
+    localStorage.removeItem(STORAGE_KEYS.regionId);
+    localStorage.removeItem(STORAGE_KEYS.billingCycle);
+    setAccessKeyId("");
+    setAccessKeySecret("");
+    setRegionId(DEFAULT_REGION_ID);
+    const resetCycle = getDefaultBillingCycle();
+    const resetParts = getBillingCycleParts(resetCycle);
+    setBillingCycle(resetCycle);
+    setBillingYearInput(resetParts?.year ?? "");
+    setBillingMonthInput(resetParts?.month ?? "");
+    setSavedAt(null);
+    setCredentialsSaved(false);
+  };
+
+  const loadCashCoupons = async () => {
+    setLoading((prev) => ({ ...prev, coupons: true }));
+    setErrors((prev) => ({ ...prev, coupons: "" }));
+
+    try {
+      const data = await requestJson<ApiResponse<CashCouponData>>(
+        "/api/billing/cash-coupons",
+        basePayload
+      );
+
+      const items = (data.data?.cashCoupon ?? []).filter((coupon) => {
+        const description = (coupon.description ?? coupon.Description ?? "").trim();
+        return description !== "满减券";
+      });
+      setCashCoupons(items);
+    } catch (error) {
+      setErrors((prev) => ({
+        ...prev,
+        coupons: "请求失败，请稍后重试。",
+      }));
+    } finally {
+      setLoading((prev) => ({ ...prev, coupons: false }));
+    }
+  };
+
+  const loadResourcePackages = async () => {
+    setLoading((prev) => ({ ...prev, packages: true }));
+    setErrors((prev) => ({ ...prev, packages: "" }));
+
+    try {
+      const data = await requestJson<ApiResponse<ResourcePackageData>>(
+        "/api/billing/resource-packages",
+        basePayload
+      );
+
+      const items = data.data?.instances?.instance ?? [];
+      setResourcePackages(items);
+    } catch (error) {
+      setErrors((prev) => ({
+        ...prev,
+        packages: "请求失败，请稍后重试。",
+      }));
+    } finally {
+      setLoading((prev) => ({ ...prev, packages: false }));
+    }
+  };
+
+  const loadInstanceBills = async () => {
+    setLoading((prev) => ({ ...prev, bills: true }));
+    setErrors((prev) => ({ ...prev, bills: "" }));
+
+    try {
+      const data = await requestJson<ApiResponse<InstanceBillData>>(
+        "/api/billing/instance-bill",
+        {
+          ...basePayload,
+          billingCycle,
+        }
+      );
+
+      const items = data.data?.items ?? [];
+      setInstanceBills(items);
+    } catch (error) {
+      setErrors((prev) => ({
+        ...prev,
+        bills: "请求失败，请稍后重试。",
+      }));
+    } finally {
+      setLoading((prev) => ({ ...prev, bills: false }));
+    }
+  };
+
+  const sortedInstanceBills = useMemo(() => {
+    return instanceBills
+      .map((item, index) => ({ item, index }))
+      .sort((a, b) => {
+        const aValue =
+          typeof a.item.afterDiscountAmount === "number" &&
+          Number.isFinite(a.item.afterDiscountAmount)
+            ? a.item.afterDiscountAmount
+            : null;
+        const bValue =
+          typeof b.item.afterDiscountAmount === "number" &&
+          Number.isFinite(b.item.afterDiscountAmount)
+            ? b.item.afterDiscountAmount
+            : null;
+
+        if (aValue === null && bValue === null) {
+          return a.index - b.index;
+        }
+        if (aValue === null) {
+          return 1;
+        }
+        if (bValue === null) {
+          return -1;
+        }
+        if (aValue === bValue) {
+          return a.index - b.index;
+        }
+        return afterDiscountSort === "asc"
+          ? aValue - bValue
+          : bValue - aValue;
+      })
+      .map(({ item }) => item);
+  }, [instanceBills, afterDiscountSort]);
+
+  const billTotals = useMemo(() => {
+    return instanceBills.reduce(
+      (totals, item) => {
+        const pretax =
+          typeof item.pretaxGrossAmount === "number" &&
+          Number.isFinite(item.pretaxGrossAmount)
+            ? item.pretaxGrossAmount
+            : 0;
+        const afterDiscount =
+          typeof item.afterDiscountAmount === "number" &&
+          Number.isFinite(item.afterDiscountAmount)
+            ? item.afterDiscountAmount
+            : 0;
+        const coupon =
+          typeof item.deductedByCoupons === "number" &&
+          Number.isFinite(item.deductedByCoupons)
+            ? item.deductedByCoupons
+            : 0;
+
+        return {
+          pretax: totals.pretax + pretax,
+          afterDiscount: totals.afterDiscount + afterDiscount,
+          coupon: totals.coupon + coupon,
+        };
+      },
+      {
+        pretax: 0,
+        afterDiscount: 0,
+        coupon: 0,
+      }
+    );
+  }, [instanceBills]);
+
+  const handleBillingYearChange = (value: string) => {
+    const normalized = value.replace(/\D/g, "").slice(0, 4);
+    setBillingYearInput(normalized);
+    if (normalized.length === 4 && billingMonthInput.length === 2) {
+      const monthNumber = Number(billingMonthInput);
+      if (monthNumber >= 1 && monthNumber <= 12) {
+        setBillingCycle(`${normalized}-${billingMonthInput}`);
+      }
+    }
+  };
+
+  const handleBillingMonthChange = (value: string) => {
+    const normalized = value.replace(/\D/g, "").slice(0, 2);
+    setBillingMonthInput(normalized);
+    if (normalized.length === 2 && billingYearInput.length === 4) {
+      const monthNumber = Number(normalized);
+      if (monthNumber >= 1 && monthNumber <= 12) {
+        setBillingCycle(`${billingYearInput}-${normalized}`);
+      }
+    }
+  };
+
+  const handleBillingMonthBlur = () => {
+    if (billingMonthInput.length === 1) {
+      const monthNumber = Number(billingMonthInput);
+      if (monthNumber >= 1 && monthNumber <= 9) {
+        const padded = `0${monthNumber}`;
+        setBillingMonthInput(padded);
+        if (billingYearInput.length === 4) {
+          setBillingCycle(`${billingYearInput}-${padded}`);
+        }
+      }
+    }
+  };
+
+  const handleSetCurrentBillingCycle = () => {
+    const current = getDefaultBillingCycle();
+    const parts = getBillingCycleParts(current);
+    setBillingCycle(current);
+    setBillingYearInput(parts?.year ?? "");
+    setBillingMonthInput(parts?.month ?? "");
+  };
+
+  loadCashCouponsRef.current = loadCashCoupons;
+  loadResourcePackagesRef.current = loadResourcePackages;
+  loadInstanceBillsRef.current = loadInstanceBills;
+
+  useEffect(() => {
+    if (!hasCredentials) {
+      return;
+    }
+
+    if (activeTab === "bills") {
+      loadInstanceBillsRef.current();
+    }
+
+    if (activeTab === "coupons") {
+      loadCashCouponsRef.current();
+    }
+
+    if (activeTab === "packages") {
+      loadResourcePackagesRef.current();
+    }
+  }, [activeTab, hasCredentials]);
+
+  return (
+    <div className="min-h-screen bg-muted/40">
+      <main className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-6 py-10">
+        <header className="space-y-2">
+          <h1 className="text-2xl font-semibold tracking-tight">
+            阿里云账单查询
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            将访问密钥保存到本地存储，然后通过官方开发工具包查询现金券、资源包与实例账单。
+          </p>
+        </header>
+
+        {credentialsSaved ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-background px-4 py-3">
+            <div className="space-y-1">
+              <p className="text-sm font-medium">已读取本地凭证</p>
+              {savedAt ? (
+                <p className="text-xs text-muted-foreground">
+                  保存时间：{formatDateTime(savedAt)}
+                </p>
+              ) : null}
+            </div>
+            <Button variant="secondary" onClick={handleClear}>
+              清除凭证
+            </Button>
+          </div>
+        ) : (
+          <Card>
+            <CardHeader>
+              <CardTitle>凭证</CardTitle>
+              <CardDescription>
+                访问密钥只会保存在本地，并仅用于本地接口请求。
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="access-key-id">访问密钥标识</Label>
+                <Input
+                  id="access-key-id"
+                  value={accessKeyId}
+                  onChange={(event) => setAccessKeyId(event.target.value)}
+                  placeholder="请输入访问密钥标识"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="access-key-secret">访问密钥密钥</Label>
+                <Input
+                  id="access-key-secret"
+                  type="password"
+                  value={accessKeySecret}
+                  onChange={(event) => setAccessKeySecret(event.target.value)}
+                  placeholder="请输入访问密钥密钥"
+                />
+              </div>
+            </CardContent>
+            <CardFooter className="flex flex-wrap gap-3">
+              <Button onClick={handleSave} disabled={!hasCredentials}>
+                保存到本地
+              </Button>
+              <Button variant="secondary" onClick={handleClear}>
+                清除本地数据
+              </Button>
+              {savedAt ? (
+                <span className="text-xs text-muted-foreground">
+                  保存时间：{formatDateTime(savedAt)}
+                </span>
+              ) : null}
+            </CardFooter>
+          </Card>
+        )}
+
+        <Card>
+          <CardHeader>
+            <CardTitle>查询设置</CardTitle>
+            <CardDescription>用于所有查询的基础参数设置。</CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-4 md:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="region-id-setting">地域标识</Label>
+              <Input
+                id="region-id-setting"
+                value={regionId}
+                onChange={(event) => setRegionId(event.target.value)}
+                placeholder="请输入地域标识"
+              />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Tabs
+          value={activeTab}
+          onValueChange={setActiveTab}
+          className="w-full"
+        >
+          <TabsList className="grid w-full grid-cols-3">
+            <TabsTrigger value="bills">实例账单</TabsTrigger>
+            <TabsTrigger value="coupons">现金券</TabsTrigger>
+            <TabsTrigger value="packages">资源包</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="bills">
+            <Card>
+              <CardHeader className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                <div>
+                  <CardTitle>实例账单查询</CardTitle>
+                  <CardDescription>
+                    查询所选账期的实例账单明细。
+                  </CardDescription>
+                </div>
+                <Button
+                  onClick={loadInstanceBills}
+                  disabled={!hasCredentials || loading.bills}
+                >
+                  {loading.bills ? "加载中..." : "刷新"}
+                </Button>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="space-y-2 rounded-lg border bg-background p-4">
+                  <Label className="text-sm font-medium">账期</Label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      value={billingYearInput}
+                      onChange={(event) =>
+                        handleBillingYearChange(event.target.value)
+                      }
+                      className="w-24"
+                      inputMode="numeric"
+                      placeholder="2025"
+                    />
+                    <span className="text-sm text-muted-foreground">年</span>
+                    <Input
+                      value={billingMonthInput}
+                      onChange={(event) =>
+                        handleBillingMonthChange(event.target.value)
+                      }
+                      onBlur={handleBillingMonthBlur}
+                      className="w-20"
+                      inputMode="numeric"
+                      placeholder="08"
+                    />
+                    <span className="text-sm text-muted-foreground">月</span>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={handleSetCurrentBillingCycle}
+                    >
+                      本月
+                    </Button>
+                    <span className="text-xs text-muted-foreground">
+                      当前账期：{billingCycle}
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    请输入四位年份与两位月份，月份范围为 01 至 12。
+                  </p>
+                </div>
+                {errors.bills ? (
+                  <div className="text-sm text-destructive">
+                    {errors.bills}
+                  </div>
+                ) : null}
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>产品</TableHead>
+                      <TableHead>实例标识</TableHead>
+                      <TableHead>原价</TableHead>
+                      <TableHead>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="-ml-3 h-8 px-2"
+                          onClick={() =>
+                            setAfterDiscountSort((prev) =>
+                              prev === "desc" ? "asc" : "desc"
+                            )
+                          }
+                          title={`按折后价${afterDiscountSort === "desc" ? "降序" : "升序"}排序`}
+                        >
+                          折后价
+                          <span className="text-xs text-muted-foreground">
+                            {afterDiscountSort === "desc" ? "降序" : "升序"}
+                          </span>
+                        </Button>
+                      </TableHead>
+                      <TableHead>优惠券优惠</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {sortedInstanceBills.length ? (
+                      sortedInstanceBills.map((item, index) => (
+                        <TableRow
+                          key={`bill-${index}`}
+                        >
+                          <TableCell>{item.productName ?? "-"}</TableCell>
+                          <TableCell>{item.instanceID ?? "-"}</TableCell>
+                          <TableCell className="font-mono tabular-nums">
+                            {formatCurrency(item.pretaxGrossAmount)}
+                          </TableCell>
+                          <TableCell className="font-mono tabular-nums">
+                            {formatCurrency(item.afterDiscountAmount)}
+                          </TableCell>
+                          <TableCell className="font-mono tabular-nums">
+                            {formatCurrency(item.deductedByCoupons)}
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    ) : (
+                      <TableRow>
+                        <TableCell colSpan={5} className="text-muted-foreground">
+                          暂无数据
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                  {instanceBills.length ? (
+                    <TableFooter>
+                      <TableRow>
+                        <TableCell colSpan={2}>合计</TableCell>
+                        <TableCell className="font-mono tabular-nums">
+                          {formatCurrency(billTotals.pretax)}
+                        </TableCell>
+                        <TableCell className="font-mono tabular-nums">
+                          {formatCurrency(billTotals.afterDiscount)}
+                        </TableCell>
+                        <TableCell className="font-mono tabular-nums">
+                          {formatCurrency(billTotals.coupon)}
+                        </TableCell>
+                      </TableRow>
+                    </TableFooter>
+                  ) : null}
+                </Table>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="coupons">
+            <Card>
+              <CardHeader className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                <div>
+                  <CardTitle>现金券查询</CardTitle>
+                  <CardDescription>
+                    获取可用的现金券信息。
+                  </CardDescription>
+                </div>
+                <Button
+                  onClick={loadCashCoupons}
+                  disabled={!hasCredentials || loading.coupons}
+                >
+                  {loading.coupons ? "加载中..." : "刷新"}
+                </Button>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {errors.coupons ? (
+                  <div className="text-sm text-destructive">
+                    {errors.coupons}
+                  </div>
+                ) : null}
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>编号</TableHead>
+                      <TableHead>余额</TableHead>
+                      <TableHead>面额</TableHead>
+                      <TableHead>状态</TableHead>
+                      <TableHead>到期时间</TableHead>
+                      <TableHead>适用产品</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {cashCoupons.length ? (
+                      cashCoupons.map((coupon, index) => (
+                        <TableRow
+                          key={`${coupon.cashCouponId ?? coupon.cashCouponNo ?? "coupon"}-${index}`}
+                        >
+                          <TableCell>
+                            {coupon.cashCouponId ?? coupon.cashCouponNo ?? "-"}
+                          </TableCell>
+                          <TableCell className="font-mono tabular-nums">
+                            {formatCurrency(coupon.balance)}
+                          </TableCell>
+                          <TableCell className="font-mono tabular-nums">
+                            {formatCurrency(coupon.nominalValue)}
+                          </TableCell>
+                          <TableCell>{coupon.status ?? "-"}</TableCell>
+                          <TableCell>{formatDateTime(coupon.expiryTime)}</TableCell>
+                          <TableCell>
+                            {coupon.applicableProducts ?? "-"}
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    ) : (
+                      <TableRow>
+                        <TableCell colSpan={6} className="text-muted-foreground">
+                          暂无数据
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="packages">
+            <Card>
+              <CardHeader className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                <div>
+                  <CardTitle>资源包查询</CardTitle>
+                  <CardDescription>
+                    查看资源包使用量与剩余额度。
+                  </CardDescription>
+                </div>
+                <Button
+                  onClick={loadResourcePackages}
+                  disabled={!hasCredentials || loading.packages}
+                >
+                  {loading.packages ? "加载中..." : "刷新"}
+                </Button>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {errors.packages ? (
+                  <div className="text-sm text-destructive">
+                    {errors.packages}
+                  </div>
+                ) : null}
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>实例标识</TableHead>
+                      <TableHead>商品编码</TableHead>
+                      <TableHead>总量</TableHead>
+                      <TableHead>剩余</TableHead>
+                      <TableHead>状态</TableHead>
+                      <TableHead>到期时间</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {resourcePackages.length ? (
+                      resourcePackages.map((instance, index) => (
+                        <TableRow
+                          key={`${instance.instanceId ?? "instance"}-${index}`}
+                        >
+                          <TableCell>{instance.instanceId ?? "-"}</TableCell>
+                          <TableCell>{instance.commodityCode ?? "-"}</TableCell>
+                          <TableCell>
+                            {instance.totalAmount ?? "-"} {" "}
+                            {instance.totalAmountUnit ?? ""}
+                          </TableCell>
+                          <TableCell>
+                            {instance.remainingAmount ?? "-"} {" "}
+                            {instance.remainingAmountUnit ?? ""}
+                          </TableCell>
+                          <TableCell>{instance.status ?? "-"}</TableCell>
+                          <TableCell>
+                            {formatDateTime(instance.expiryTime)}
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    ) : (
+                      <TableRow>
+                        <TableCell colSpan={6} className="text-muted-foreground">
+                          暂无数据
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </TabsContent>
+        </Tabs>
+      </main>
+    </div>
+  );
+}
