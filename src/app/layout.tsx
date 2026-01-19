@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { CredentialProvider } from "@/lib/credential-context";
+import { Toaster } from "@/components/ui/sonner";
 
 export const metadata: Metadata = {
   title: "阿里云账单查询",
@@ -15,7 +17,10 @@ export default function RootLayout({
   return (
     <html lang="zh-CN">
       <body className="antialiased">
-        {children}
+        <CredentialProvider>
+          {children}
+        </CredentialProvider>
+        <Toaster />
       </body>
     </html>
   );

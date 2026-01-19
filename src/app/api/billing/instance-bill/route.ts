@@ -53,6 +53,7 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     const payload = extractBillingError(error);
-    return NextResponse.json({ error: payload.message, ...payload }, { status: 400 });
+    const status = payload.isAuthError ? 401 : 400;
+    return NextResponse.json({ error: payload.message, ...payload }, { status });
   }
 }

@@ -27,6 +27,16 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { useCredentials } from "@/lib/credential-context";
+import { CredentialManagerUI } from "@/components/credential-manager-ui";
 
 const STORAGE_KEYS = {
   accessKeyId: "aliyun:accessKeyId",
@@ -99,6 +109,19 @@ const formatCurrency = (value?: number | string | null) => {
     return "-";
   }
   return currencyFormatter.format(numericValue);
+};
+
+/**
+ * Mask a secret key by showing only the first 4 and last 4 characters
+ * with asterisks in the middle
+ */
+const maskSecret = (secret: string): string => {
+  if (secret.length <= 8) {
+    return "****";
+  }
+  const first4 = secret.slice(0, 4);
+  const last4 = secret.slice(-4);
+  return `${first4}****${last4}`;
 };
 
 type ApiResponse<T> = {
@@ -229,6 +252,12 @@ const requestJson = async <T,>(
   const data = (await response.json()) as T & { error?: string };
 
   if (!response.ok) {
+    // Check for authentication errors
+    if (response.status === 401 || response.status === 403) {
+      const error = new Error(data.error || "认证失败");
+      (error as Error & { isAuthError: boolean }).isAuthError = true;
+      throw error;
+    }
     throw new Error("请求失败，请稍后重试。");
   }
 
@@ -238,6 +267,10 @@ const requestJson = async <T,>(
 export default function Home() {
   const defaultBillingCycle = getDefaultBillingCycle();
   const defaultCycleParts = getBillingCycleParts(defaultBillingCycle);
+  
+  // Get credentials from context
+  const { activeCredential } = useCredentials();
+  
   const [accessKeyId, setAccessKeyId] = useState("");
   const [accessKeySecret, setAccessKeySecret] = useState("");
   const [regionId, setRegionId] = useState(DEFAULT_REGION_ID);
@@ -254,6 +287,7 @@ export default function Home() {
   const [afterDiscountSort, setAfterDiscountSort] = useState<"desc" | "asc">(
     "desc"
   );
+  const [manageAccountsOpen, setManageAccountsOpen] = useState(false);
 
   const [cashCoupons, setCashCoupons] = useState<CashCoupon[]>([]);
   const [resourcePackages, setResourcePackages] = useState<
@@ -279,6 +313,11 @@ export default function Home() {
     coupons: "",
     packages: "",
     bills: "",
+  });
+  const [authErrors, setAuthErrors] = useState({
+    coupons: false,
+    packages: false,
+    bills: false,
   });
 
   useEffect(() => {
@@ -315,15 +354,29 @@ export default function Home() {
     }
   }, []);
 
-  const hasCredentials = Boolean(accessKeyId && accessKeySecret);
+  // Check if we have credentials from active credential or local state
+  const hasCredentials = Boolean(
+    activeCredential || (accessKeyId && accessKeySecret)
+  );
 
+  // Use active credential from context for API requests
   const basePayload = useMemo(
-    () => ({
-      accessKeyId,
-      accessKeySecret,
-      regionId,
-    }),
-    [accessKeyId, accessKeySecret, regionId]
+    () => {
+      if (activeCredential) {
+        return {
+          accessKeyId: activeCredential.accessKeyId,
+          accessKeySecret: activeCredential.accessKeySecret,
+          regionId: activeCredential.regionId,
+        };
+      }
+      // Fallback to local state for backward compatibility
+      return {
+        accessKeyId,
+        accessKeySecret,
+        regionId,
+      };
+    },
+    [activeCredential, accessKeyId, accessKeySecret, regionId]
   );
 
   const handleSave = () => {
@@ -353,8 +406,19 @@ export default function Home() {
   };
 
   const loadCashCoupons = async () => {
+    // Check if active credential exists
+    if (!activeCredential) {
+      setErrors((prev) => ({
+        ...prev,
+        coupons: "请在查询前选择一个账户。",
+      }));
+      setAuthErrors((prev) => ({ ...prev, coupons: false }));
+      return;
+    }
+
     setLoading((prev) => ({ ...prev, coupons: true }));
     setErrors((prev) => ({ ...prev, coupons: "" }));
+    setAuthErrors((prev) => ({ ...prev, coupons: false }));
 
     try {
       const data = await requestJson<ApiResponse<CashCouponData>>(
@@ -368,9 +432,13 @@ export default function Home() {
       });
       setCashCoupons(items);
     } catch (error) {
+      const isAuthError = (error as Error & { isAuthError?: boolean }).isAuthError;
+      setAuthErrors((prev) => ({ ...prev, coupons: !!isAuthError }));
       setErrors((prev) => ({
         ...prev,
-        coupons: "请求失败，请稍后重试。",
+        coupons: isAuthError 
+          ? `账户"${activeCredential.label}"的凭证无效。请检查并更新凭证。`
+          : "请求失败，请稍后重试。",
       }));
     } finally {
       setLoading((prev) => ({ ...prev, coupons: false }));
@@ -378,8 +446,19 @@ export default function Home() {
   };
 
   const loadResourcePackages = async () => {
+    // Check if active credential exists
+    if (!activeCredential) {
+      setErrors((prev) => ({
+        ...prev,
+        packages: "请在查询前选择一个账户。",
+      }));
+      setAuthErrors((prev) => ({ ...prev, packages: false }));
+      return;
+    }
+
     setLoading((prev) => ({ ...prev, packages: true }));
     setErrors((prev) => ({ ...prev, packages: "" }));
+    setAuthErrors((prev) => ({ ...prev, packages: false }));
 
     try {
       const data = await requestJson<ApiResponse<ResourcePackageData>>(
@@ -390,9 +469,13 @@ export default function Home() {
       const items = data.data?.instances?.instance ?? [];
       setResourcePackages(items);
     } catch (error) {
+      const isAuthError = (error as Error & { isAuthError?: boolean }).isAuthError;
+      setAuthErrors((prev) => ({ ...prev, packages: !!isAuthError }));
       setErrors((prev) => ({
         ...prev,
-        packages: "请求失败，请稍后重试。",
+        packages: isAuthError 
+          ? `账户"${activeCredential.label}"的凭证无效。请检查并更新凭证。`
+          : "请求失败，请稍后重试。",
       }));
     } finally {
       setLoading((prev) => ({ ...prev, packages: false }));
@@ -400,8 +483,19 @@ export default function Home() {
   };
 
   const loadInstanceBills = async () => {
+    // Check if active credential exists
+    if (!activeCredential) {
+      setErrors((prev) => ({
+        ...prev,
+        bills: "请在查询前选择一个账户。",
+      }));
+      setAuthErrors((prev) => ({ ...prev, bills: false }));
+      return;
+    }
+
     setLoading((prev) => ({ ...prev, bills: true }));
     setErrors((prev) => ({ ...prev, bills: "" }));
+    setAuthErrors((prev) => ({ ...prev, bills: false }));
 
     try {
       const data = await requestJson<ApiResponse<InstanceBillData>>(
@@ -415,9 +509,13 @@ export default function Home() {
       const items = data.data?.items ?? [];
       setInstanceBills(items);
     } catch (error) {
+      const isAuthError = (error as Error & { isAuthError?: boolean }).isAuthError;
+      setAuthErrors((prev) => ({ ...prev, bills: !!isAuthError }));
       setErrors((prev) => ({
         ...prev,
-        bills: "请求失败，请稍后重试。",
+        bills: isAuthError 
+          ? `账户"${activeCredential.label}"的凭证无效。请检查并更新凭证。`
+          : "请求失败，请稍后重试。",
       }));
     } finally {
       setLoading((prev) => ({ ...prev, bills: false }));
@@ -535,7 +633,7 @@ export default function Home() {
   loadInstanceBillsRef.current = loadInstanceBills;
 
   useEffect(() => {
-    if (!hasCredentials) {
+    if (!activeCredential) {
       return;
     }
 
@@ -550,7 +648,7 @@ export default function Home() {
     if (activeTab === "packages") {
       loadResourcePackagesRef.current();
     }
-  }, [activeTab, hasCredentials]);
+  }, [activeTab, activeCredential]);
 
   return (
     <div className="min-h-screen bg-muted/40">
@@ -564,7 +662,53 @@ export default function Home() {
           </p>
         </header>
 
-        {credentialsSaved ? (
+        {/* Active Credential Display */}
+        {activeCredential ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-background px-4 py-3">
+            <div className="space-y-2 flex-1">
+              <p className="text-sm font-medium">当前账户</p>
+              <div className="space-y-1">
+                <p className="font-semibold">{activeCredential.label}</p>
+                <div className="text-xs text-muted-foreground space-y-0.5">
+                  <div className="flex gap-2">
+                    <span className="min-w-[80px]">Access Key:</span>
+                    <span className="font-mono">{activeCredential.accessKeyId}</span>
+                  </div>
+                  <div className="flex gap-2">
+                    <span className="min-w-[80px]">Secret Key:</span>
+                    <span className="font-mono">{maskSecret(activeCredential.accessKeySecret)}</span>
+                  </div>
+                  <div className="flex gap-2">
+                    <span className="min-w-[80px]">Region:</span>
+                    <span className="font-mono">{activeCredential.regionId}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <Dialog open={manageAccountsOpen} onOpenChange={setManageAccountsOpen}>
+              <DialogTrigger asChild>
+                <Button 
+                  variant="secondary"
+                  aria-label="管理账户 - 打开账户管理对话框"
+                >
+                  管理账户
+                </Button>
+              </DialogTrigger>
+              <DialogContent 
+                className="max-w-2xl max-h-[80vh] overflow-y-auto"
+                aria-describedby="manage-accounts-description"
+              >
+                <DialogHeader>
+                  <DialogTitle>管理账户</DialogTitle>
+                  <DialogDescription id="manage-accounts-description">
+                    添加、编辑或删除阿里云账户凭证。
+                  </DialogDescription>
+                </DialogHeader>
+                <CredentialManagerUI />
+              </DialogContent>
+            </Dialog>
+          </div>
+        ) : credentialsSaved ? (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-background px-4 py-3">
             <div className="space-y-1">
               <p className="text-sm font-medium">已读取本地凭证</p>
@@ -663,7 +807,7 @@ export default function Home() {
                 </div>
                 <Button
                   onClick={loadInstanceBills}
-                  disabled={!hasCredentials || loading.bills}
+                  disabled={!activeCredential || loading.bills}
                 >
                   {loading.bills ? "加载中..." : "刷新"}
                 </Button>
@@ -709,8 +853,19 @@ export default function Home() {
                   </p>
                 </div>
                 {errors.bills ? (
-                  <div className="text-sm text-destructive">
-                    {errors.bills}
+                  <div className="space-y-2">
+                    <div className="text-sm text-destructive">
+                      {errors.bills}
+                    </div>
+                    {authErrors.bills && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setManageAccountsOpen(true)}
+                      >
+                        管理凭证
+                      </Button>
+                    )}
                   </div>
                 ) : null}
                 <Table>
@@ -778,10 +933,7 @@ export default function Home() {
                   {instanceBills.length ? (
                     <TableFooter>
                       <TableRow>
-                        <TableCell colSpan={2}>合计</TableCell>
-                        <TableCell className="font-mono tabular-nums">
-                          {formatCurrency(billTotals.daily)}
-                        </TableCell>
+                        <TableCell colSpan={3}>合计</TableCell>
                         <TableCell className="font-mono tabular-nums">
                           {formatCurrency(billTotals.afterDiscount)}
                         </TableCell>
@@ -807,15 +959,26 @@ export default function Home() {
                 </div>
                 <Button
                   onClick={loadCashCoupons}
-                  disabled={!hasCredentials || loading.coupons}
+                  disabled={!activeCredential || loading.coupons}
                 >
                   {loading.coupons ? "加载中..." : "刷新"}
                 </Button>
               </CardHeader>
               <CardContent className="space-y-4">
                 {errors.coupons ? (
-                  <div className="text-sm text-destructive">
-                    {errors.coupons}
+                  <div className="space-y-2">
+                    <div className="text-sm text-destructive">
+                      {errors.coupons}
+                    </div>
+                    {authErrors.coupons && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setManageAccountsOpen(true)}
+                      >
+                        管理凭证
+                      </Button>
+                    )}
                   </div>
                 ) : null}
                 <Table>
@@ -875,15 +1038,26 @@ export default function Home() {
                 </div>
                 <Button
                   onClick={loadResourcePackages}
-                  disabled={!hasCredentials || loading.packages}
+                  disabled={!activeCredential || loading.packages}
                 >
                   {loading.packages ? "加载中..." : "刷新"}
                 </Button>
               </CardHeader>
               <CardContent className="space-y-4">
                 {errors.packages ? (
-                  <div className="text-sm text-destructive">
-                    {errors.packages}
+                  <div className="space-y-2">
+                    <div className="text-sm text-destructive">
+                      {errors.packages}
+                    </div>
+                    {authErrors.packages && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setManageAccountsOpen(true)}
+                      >
+                        管理凭证
+                      </Button>
+                    )}
                   </div>
                 ) : null}
                 <Table>

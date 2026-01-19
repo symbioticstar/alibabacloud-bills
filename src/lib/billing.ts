@@ -15,6 +15,7 @@ export type BillingErrorPayload = {
   message: string;
   code?: string;
   requestId?: string;
+  isAuthError?: boolean;
 };
 
 const DEFAULT_REGION = "cn-hangzhou";
@@ -77,10 +78,19 @@ export const extractBillingError = (error: unknown): BillingErrorPayload => {
     requestId?: string;
   };
 
+  const code = candidate.code || "";
+  const isAuthError = 
+    code.includes("InvalidAccessKeyId") ||
+    code.includes("InvalidAccessKey") ||
+    code.includes("Forbidden") ||
+    code.includes("SignatureDoesNotMatch") ||
+    code.includes("IncompleteSignature");
+
   return {
     message:
       candidate.description || candidate.message || "Alibaba Cloud API error",
     code: candidate.code,
     requestId: candidate.requestId,
+    isAuthError,
   };
 };
