@@ -1,0 +1,16 @@
+{
+  "rules": {
+    "react/jsx-key": "error",
+    "react/jsx-no-target-blank": "error",
+    "no-unused-vars": "warn",
+    "no-console": "off"
+  },
+  "ignorePatterns": [
+    ".next/**",
+    "out/**",
+    "build/**",
+    "next-env.d.ts",
+    "node_modules/**",
+    ".pnpm-store/**"
+  ]
+}

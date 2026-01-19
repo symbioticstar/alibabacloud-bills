@@ -121,15 +121,15 @@ export function CredentialManagerUI() {
     try {
       addCredential(data);
       // Show success toast
-      toast.success("Account added successfully", {
-        description: `${data.label} has been added to your accounts.`
+      toast.success("账户添加成功", {
+        description: `${data.label}已添加到您的账户列表。`
       });
       // Transition back to list state after successful add
       setUIState({ type: "list" });
     } catch (error) {
       console.error("Failed to add credential:", error);
-      toast.error("Failed to add account", {
-        description: error instanceof Error ? error.message : "An unexpected error occurred."
+      toast.error("添加账户失败", {
+        description: error instanceof Error ? error.message : "发生意外错误。"
       });
     } finally {
       setIsLoading(false);
@@ -144,15 +144,15 @@ export function CredentialManagerUI() {
     try {
       updateCredential(id, data);
       // Show success toast
-      toast.success("Account updated successfully", {
-        description: `${data.label || "Account"} has been updated.`
+      toast.success("账户更新成功", {
+        description: `${data.label || "账户"}已更新。`
       });
       // Transition back to list state after successful update
       setUIState({ type: "list" });
     } catch (error) {
       console.error("Failed to update credential:", error);
-      toast.error("Failed to update account", {
-        description: error instanceof Error ? error.message : "An unexpected error occurred."
+      toast.error("更新账户失败", {
+        description: error instanceof Error ? error.message : "发生意外错误。"
       });
     } finally {
       setIsLoading(false);
@@ -176,13 +176,13 @@ export function CredentialManagerUI() {
       try {
         // Get the credential label before deletion for the toast message
         const credentialToDeleteObj = credentials.find(c => c.id === credentialToDelete);
-        const deletedLabel = credentialToDeleteObj?.label || "Account";
+        const deletedLabel = credentialToDeleteObj?.label || "账户";
         
         deleteCredential(credentialToDelete);
         
         // Show success toast
-        toast.success("Account deleted successfully", {
-          description: `${deletedLabel} has been removed from your accounts.`
+        toast.success("账户删除成功", {
+          description: `${deletedLabel}已从您的账户列表中移除。`
         });
         
         setDeleteDialogOpen(false);
@@ -192,8 +192,8 @@ export function CredentialManagerUI() {
         // via the useEffect above
       } catch (error) {
         console.error("Failed to delete credential:", error);
-        toast.error("Failed to delete account", {
-          description: error instanceof Error ? error.message : "An unexpected error occurred."
+        toast.error("删除账户失败", {
+          description: error instanceof Error ? error.message : "发生意外错误。"
         });
       } finally {
         setIsLoading(false);
@@ -218,14 +218,14 @@ export function CredentialManagerUI() {
       // Get the credential label for the toast message
       const selectedCredential = credentials.find(c => c.id === id);
       if (selectedCredential) {
-        toast.success("Active account changed", {
-          description: `${selectedCredential.label} is now your active account.`
+        toast.success("已切换账户", {
+          description: `已切换到${selectedCredential.label}。`
         });
       }
     } catch (error) {
       console.error("Failed to set active credential:", error);
-      toast.error("Failed to change active account", {
-        description: error instanceof Error ? error.message : "An unexpected error occurred."
+      toast.error("切换账户失败", {
+        description: error instanceof Error ? error.message : "发生意外错误。"
       });
     }
   };
@@ -262,11 +262,11 @@ export function CredentialManagerUI() {
     switch (uiState.type) {
       case "empty":
         return (
-          <div className="space-y-4" role="region" aria-label="Account setup">
+          <div className="space-y-4" role="region" aria-label="账户设置">
             <div className="text-center py-4">
-              <h3 className="text-lg font-semibold mb-2">No Accounts Configured</h3>
+              <h3 className="text-lg font-semibold mb-2">尚未配置账户</h3>
               <p className="text-sm text-muted-foreground mb-6">
-                Add your first Alibaba Cloud account to get started.
+                添加您的第一个阿里云账户以开始使用。
               </p>
             </div>
             <CredentialForm
@@ -280,11 +280,11 @@ export function CredentialManagerUI() {
 
       case "list":
         return (
-          <div className="space-y-4" role="region" aria-label="Account management">
+          <div className="space-y-4" role="region" aria-label="账户管理">
             {/* Header with active credential indicator */}
             {activeCredential && (
               <div className="pb-2 border-b" role="status" aria-live="polite">
-                <p className="text-sm text-muted-foreground">Active Account:</p>
+                <p className="text-sm text-muted-foreground">当前账户：</p>
                 <p className="font-semibold" id="active-account-label">
                   {activeCredential.label}
                 </p>
@@ -309,10 +309,10 @@ export function CredentialManagerUI() {
                 className="w-full"
                 variant="outline"
                 disabled={isLoading}
-                aria-label="Add new account"
+                aria-label="添加新账户"
               >
                 <Plus className="size-4 mr-2" aria-hidden="true" />
-                Add Account
+                添加账户
               </Button>
             </div>
           </div>
@@ -320,13 +320,13 @@ export function CredentialManagerUI() {
 
       case "add":
         return (
-          <div className="space-y-4" role="region" aria-label="Add new account">
+          <div className="space-y-4" role="region" aria-label="添加新账户">
             <div className="pb-2 border-b">
               <h3 className="text-lg font-semibold" id="add-account-heading">
-                Add New Account
+                添加新账户
               </h3>
               <p className="text-sm text-muted-foreground">
-                Enter your Alibaba Cloud credentials below.
+                请在下方输入您的阿里云凭证。
               </p>
             </div>
             <CredentialForm
@@ -340,13 +340,13 @@ export function CredentialManagerUI() {
 
       case "edit":
         return (
-          <div className="space-y-4" role="region" aria-label="Edit account">
+          <div className="space-y-4" role="region" aria-label="编辑账户">
             <div className="pb-2 border-b">
               <h3 className="text-lg font-semibold" id="edit-account-heading">
-                Edit Account
+                编辑账户
               </h3>
               <p className="text-sm text-muted-foreground">
-                Update the credentials for {uiState.credential.label}.
+                更新{uiState.credential.label}的凭证。
               </p>
             </div>
             <CredentialForm
@@ -377,12 +377,12 @@ export function CredentialManagerUI() {
       <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
         <AlertDialogContent aria-describedby="delete-dialog-description">
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Account?</AlertDialogTitle>
+            <AlertDialogTitle>删除账户？</AlertDialogTitle>
             <AlertDialogDescription id="delete-dialog-description">
-              Are you sure you want to delete this account? This action cannot be undone.
+              您确定要删除此账户吗？此操作无法撤销。
               {credentialToDelete === activeCredential?.id && (
                 <span className="block mt-2 font-semibold text-destructive" role="alert">
-                  This is your currently active account. Another account will be automatically selected.
+                  这是您当前使用的账户。系统将自动切换到另一个账户。
                 </span>
               )}
             </AlertDialogDescription>
@@ -391,18 +391,18 @@ export function CredentialManagerUI() {
             <AlertDialogCancel 
               onClick={handleCancelDelete} 
               disabled={isLoading}
-              aria-label="Cancel deletion"
+              aria-label="取消删除"
             >
-              Cancel
+              取消
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={handleConfirmDelete}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               disabled={isLoading}
-              aria-label="Confirm account deletion"
+              aria-label="确认删除账户"
             >
               {isLoading && <Loader2 className="size-4 mr-2 animate-spin" aria-hidden="true" />}
-              Delete
+              删除
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

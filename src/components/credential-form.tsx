@@ -137,7 +137,7 @@ export function CredentialForm({ mode, initialData, onSubmit, onCancel, isLoadin
     >
       <div className="space-y-2">
         <Label htmlFor="label">
-          Account Label <span className="text-destructive" aria-label="required">*</span>
+          账户标签 <span className="text-destructive" aria-label="必填">*</span>
         </Label>
         <Input
           ref={firstFieldRef}
@@ -146,7 +146,7 @@ export function CredentialForm({ mode, initialData, onSubmit, onCancel, isLoadin
           value={formData.label}
           onChange={(e) => handleFieldChange("label", e.target.value)}
           onBlur={() => handleFieldBlur("label")}
-          placeholder="e.g., Production Account"
+          placeholder="例如：生产环境账户"
           aria-invalid={touched.label && !!errors.label}
           aria-describedby={touched.label && errors.label ? "label-error" : undefined}
           aria-required="true"
@@ -161,7 +161,7 @@ export function CredentialForm({ mode, initialData, onSubmit, onCancel, isLoadin
 
       <div className="space-y-2">
         <Label htmlFor="accessKeyId">
-          Access Key ID <span className="text-destructive" aria-label="required">*</span>
+          访问密钥ID <span className="text-destructive" aria-label="必填">*</span>
         </Label>
         <Input
           id="accessKeyId"
@@ -184,7 +184,7 @@ export function CredentialForm({ mode, initialData, onSubmit, onCancel, isLoadin
 
       <div className="space-y-2">
         <Label htmlFor="accessKeySecret">
-          Secret Key <span className="text-destructive" aria-label="required">*</span>
+          访问密钥密码 <span className="text-destructive" aria-label="必填">*</span>
         </Label>
         <Input
           id="accessKeySecret"
@@ -192,7 +192,7 @@ export function CredentialForm({ mode, initialData, onSubmit, onCancel, isLoadin
           value={formData.accessKeySecret}
           onChange={(e) => handleFieldChange("accessKeySecret", e.target.value)}
           onBlur={() => handleFieldBlur("accessKeySecret")}
-          placeholder="Enter your secret key"
+          placeholder="请输入您的访问密钥密码"
           aria-invalid={touched.accessKeySecret && !!errors.accessKeySecret}
           aria-describedby={touched.accessKeySecret && errors.accessKeySecret ? "accessKeySecret-error" : undefined}
           aria-required="true"

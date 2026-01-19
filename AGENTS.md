@@ -5,14 +5,14 @@
 - `src/components` contains reusable React components, with shadcn/ui primitives under `src/components/ui`.
 - `src/lib` holds shared utilities and billing helpers.
 - `public` is for static assets; global styles live in `src/app/globals.css`.
-- Root configuration includes `next.config.ts`, `eslint.config.mjs`, `tsconfig.json`, and `components.json` (shadcn settings).
+- Root configuration includes `next.config.ts`, `oxlint.json`, `tsconfig.json`, and `components.json` (shadcn settings).
 
 ## Build, Test, and Development Commands
 Use `pnpm` (preferred because of `pnpm-lock.yaml`):
 - `pnpm dev`: start the Next.js dev server with hot reload.
 - `pnpm build`: create a production build.
 - `pnpm start`: run the production server after a build.
-- `pnpm lint`: run ESLint (Next.js + TypeScript rules).
+- `pnpm lint`: run oxlint (fast Rust-based linter for TypeScript and React).
 
 ## Coding Style & Naming Conventions
 - TypeScript with strict mode enabled; keep types explicit for API payloads and responses.

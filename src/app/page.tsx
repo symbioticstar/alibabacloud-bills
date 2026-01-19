@@ -910,7 +910,11 @@ export default function Home() {
                               </div>
                             </div>
                           </TableCell>
-                          <TableCell>{item.instanceID ?? "-"}</TableCell>
+                          <TableCell>
+                            <div className="max-w-[200px] truncate font-mono text-xs" title={item.instanceID ?? "-"}>
+                              {item.instanceID ?? "-"}
+                            </div>
+                          </TableCell>
                           <TableCell className="font-mono tabular-nums">
                             {formatCurrency(getDailyPrice(item))}
                           </TableCell>
@@ -1077,7 +1081,11 @@ export default function Home() {
                         <TableRow
                           key={`${instance.instanceId ?? "instance"}-${index}`}
                         >
-                          <TableCell>{instance.instanceId ?? "-"}</TableCell>
+                          <TableCell>
+                            <div className="max-w-[200px] truncate font-mono text-xs" title={instance.instanceId ?? "-"}>
+                              {instance.instanceId ?? "-"}
+                            </div>
+                          </TableCell>
                           <TableCell>{instance.commodityCode ?? "-"}</TableCell>
                           <TableCell>
                             {instance.totalAmount ?? "-"} {" "}

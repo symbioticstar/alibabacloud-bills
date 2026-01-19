@@ -1,0 +1,14 @@
+#!/usr/bin/env sh
+. "$(dirname -- "$0")/_/husky.sh"
+
+# Simple commit message validation
+commit_msg=$(cat "$1")
+
+# Check if commit message follows basic convention (optional)
+if ! echo "$commit_msg" | grep -qE "^(feat|fix|docs|style|refactor|test|chore|perf|ci|build|revert)(\(.+\))?: .{1,}$"; then
+  echo "⚠️  Commit message doesn't follow conventional format (optional)"
+  echo "   Recommended: <type>: <description>"
+  echo "   Types: feat, fix, docs, style, refactor, test, chore, perf, ci, build, revert"
+  echo ""
+  echo "   Proceeding anyway..."
+fi

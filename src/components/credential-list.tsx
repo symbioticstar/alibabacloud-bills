@@ -33,6 +33,23 @@ function maskSecret(secret: string): string {
   return `${first4}****${last4}`;
 }
 
+/**
+ * Truncate access key ID for display
+ * Shows first 8 and last 4 characters with ellipsis in the middle
+ * 
+ * @param keyId - The access key ID to truncate
+ * @returns Truncated key ID (e.g., "LTAI5tAB...xyz")
+ */
+function truncateKeyId(keyId: string): string {
+  if (keyId.length <= 16) {
+    return keyId;
+  }
+  
+  const first8 = keyId.slice(0, 8);
+  const last4 = keyId.slice(-4);
+  return `${first8}...${last4}`;
+}
+
 export function CredentialList({
   credentials,
   activeCredentialId,
@@ -45,8 +62,8 @@ export function CredentialList({
   if (credentials.length === 0) {
     return (
       <div className="text-center py-8 text-muted-foreground">
-        <p>No accounts configured yet.</p>
-        <p className="text-sm mt-2">Add an account to get started.</p>
+        <p>尚未配置账户。</p>
+        <p className="text-sm mt-2">添加账户以开始使用。</p>
       </div>
     );
   }
@@ -55,7 +72,7 @@ export function CredentialList({
     <div 
       className="space-y-3"
       role="list"
-      aria-label="Account credentials list"
+      aria-label="账户凭证列表"
     >
       {credentials.map((credential) => {
         const isActive = credential.id === activeCredentialId;
@@ -77,10 +94,10 @@ export function CredentialList({
                     <div
                       className="flex items-center gap-1 text-xs text-primary font-medium"
                       role="status"
-                      aria-label="This is your active account"
+                      aria-label="当前使用的账户"
                     >
                       <Check className="size-4" aria-hidden="true" />
-                      <span>Active</span>
+                      <span>当前</span>
                     </div>
                   )}
                 </div>
@@ -95,11 +112,12 @@ export function CredentialList({
               >
                 <div className="flex gap-2">
                   <span className="text-muted-foreground min-w-[100px]" id={`credential-${credential.id}-keyid-label`}>
-                    Access Key ID:
+                    访问密钥ID:
                   </span>
                   <span 
-                    className="font-mono text-xs break-all"
+                    className="font-mono text-xs truncate max-w-[200px]"
                     aria-labelledby={`credential-${credential.id}-keyid-label`}
+                    title={credential.accessKeyId}
                   >
                     {credential.accessKeyId}
                   </span>
@@ -107,12 +125,12 @@ export function CredentialList({
                 
                 <div className="flex gap-2">
                   <span className="text-muted-foreground min-w-[100px]" id={`credential-${credential.id}-secret-label`}>
-                    Secret Key:
+                    访问密钥密码:
                   </span>
                   <span 
                     className="font-mono text-xs"
                     aria-labelledby={`credential-${credential.id}-secret-label`}
-                    aria-label={`Secret key masked for security: ${maskSecret(credential.accessKeySecret)}`}
+                    aria-label={`密钥已隐藏以保护安全: ${maskSecret(credential.accessKeySecret)}`}
                   >
                     {maskSecret(credential.accessKeySecret)}
                   </span>
@@ -120,7 +138,7 @@ export function CredentialList({
                 
                 <div className="flex gap-2">
                   <span className="text-muted-foreground min-w-[100px]" id={`credential-${credential.id}-region-label`}>
-                    Region ID:
+                    地域ID:
                   </span>
                   <span 
                     className="font-mono text-xs"
@@ -135,7 +153,7 @@ export function CredentialList({
               <div 
                 className="flex gap-2 pt-2"
                 role="group"
-                aria-label={`Actions for ${credential.label}`}
+                aria-label={`${credential.label}的操作`}
               >
                 {!isActive && (
                   <Button
@@ -143,9 +161,9 @@ export function CredentialList({
                     variant="default"
                     onClick={() => onSelect(credential.id)}
                     disabled={isLoading}
-                    aria-label={`Set ${credential.label} as active account`}
+                    aria-label={`切换到${credential.label}`}
                   >
-                    Select
+                    切换
                   </Button>
                 )}
                 
@@ -154,9 +172,9 @@ export function CredentialList({
                   variant="outline"
                   onClick={() => onEdit(credential)}
                   disabled={isLoading}
-                  aria-label={`Edit ${credential.label} credentials`}
+                  aria-label={`编辑${credential.label}凭证`}
                 >
-                  Edit
+                  编辑
                 </Button>
                 
                 <Button
@@ -164,9 +182,9 @@ export function CredentialList({
                   variant="destructive"
                   onClick={() => onDelete(credential.id)}
                   disabled={isLoading}
-                  aria-label={`Delete ${credential.label} account`}
+                  aria-label={`删除${credential.label}账户`}
                 >
-                  Delete
+                  删除
                 </Button>
               </div>
             </CardContent>
