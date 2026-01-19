@@ -149,10 +149,67 @@ type ResourcePackageData = {
 
 type InstanceBillItem = {
   productName?: string;
+  productDetail?: string;
   instanceID?: string;
   pretaxGrossAmount?: number;
   afterDiscountAmount?: number;
   deductedByCoupons?: number;
+  servicePeriod?: string | number;
+  servicePeriodUnit?: string;
+};
+
+const SECONDS_PER_DAY = 24 * 60 * 60;
+
+const getServicePeriodSeconds = (item: InstanceBillItem) => {
+  const rawValue = item.servicePeriod;
+  if (rawValue === null || rawValue === undefined || rawValue === "") {
+    return null;
+  }
+
+  const numericValue =
+    typeof rawValue === "number" ? rawValue : Number(rawValue);
+  if (!Number.isFinite(numericValue) || numericValue <= 0) {
+    return null;
+  }
+
+  const unit = (item.servicePeriodUnit ?? "").trim();
+  if (!unit) {
+    return numericValue;
+  }
+
+  if (unit === "秒" || unit.toLowerCase() === "s") {
+    return numericValue;
+  }
+  if (unit === "分钟" || unit.toLowerCase() === "min") {
+    return numericValue * 60;
+  }
+  if (unit === "小时" || unit.toLowerCase() === "h") {
+    return numericValue * 60 * 60;
+  }
+  if (unit === "天" || unit.toLowerCase() === "d") {
+    return numericValue * SECONDS_PER_DAY;
+  }
+
+  return null;
+};
+
+const getDailyPrice = (item: InstanceBillItem) => {
+  const amount = item.afterDiscountAmount;
+  if (amount === null || amount === undefined || !Number.isFinite(amount)) {
+    return null;
+  }
+
+  const periodSeconds = getServicePeriodSeconds(item);
+  if (!periodSeconds) {
+    return null;
+  }
+
+  const days = periodSeconds / SECONDS_PER_DAY;
+  if (!Number.isFinite(days) || days <= 0) {
+    return null;
+  }
+
+  return amount / days;
 };
 
 type InstanceBillData = {
@@ -404,11 +461,7 @@ export default function Home() {
   const billTotals = useMemo(() => {
     return instanceBills.reduce(
       (totals, item) => {
-        const pretax =
-          typeof item.pretaxGrossAmount === "number" &&
-          Number.isFinite(item.pretaxGrossAmount)
-            ? item.pretaxGrossAmount
-            : 0;
+        const dailyPrice = getDailyPrice(item) ?? 0;
         const afterDiscount =
           typeof item.afterDiscountAmount === "number" &&
           Number.isFinite(item.afterDiscountAmount)
@@ -421,13 +474,13 @@ export default function Home() {
             : 0;
 
         return {
-          pretax: totals.pretax + pretax,
+          daily: totals.daily + dailyPrice,
           afterDiscount: totals.afterDiscount + afterDiscount,
           coupon: totals.coupon + coupon,
         };
       },
       {
-        pretax: 0,
+        daily: 0,
         afterDiscount: 0,
         coupon: 0,
       }
@@ -665,7 +718,7 @@ export default function Home() {
                     <TableRow>
                       <TableHead>产品</TableHead>
                       <TableHead>实例标识</TableHead>
-                      <TableHead>原价</TableHead>
+                      <TableHead>每日价格</TableHead>
                       <TableHead>
                         <Button
                           type="button"
@@ -694,10 +747,17 @@ export default function Home() {
                         <TableRow
                           key={`bill-${index}`}
                         >
-                          <TableCell>{item.productName ?? "-"}</TableCell>
+                          <TableCell>
+                            <div className="space-y-1">
+                              <div>{item.productName ?? "-"}</div>
+                              <div className="text-xs text-muted-foreground">
+                                {item.productDetail ?? "-"}
+                              </div>
+                            </div>
+                          </TableCell>
                           <TableCell>{item.instanceID ?? "-"}</TableCell>
                           <TableCell className="font-mono tabular-nums">
-                            {formatCurrency(item.pretaxGrossAmount)}
+                            {formatCurrency(getDailyPrice(item))}
                           </TableCell>
                           <TableCell className="font-mono tabular-nums">
                             {formatCurrency(item.afterDiscountAmount)}
@@ -720,7 +780,7 @@ export default function Home() {
                       <TableRow>
                         <TableCell colSpan={2}>合计</TableCell>
                         <TableCell className="font-mono tabular-nums">
-                          {formatCurrency(billTotals.pretax)}
+                          {formatCurrency(billTotals.daily)}
                         </TableCell>
                         <TableCell className="font-mono tabular-nums">
                           {formatCurrency(billTotals.afterDiscount)}
