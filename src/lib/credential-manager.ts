@@ -113,11 +113,16 @@ export class CredentialManager {
       }
       
       // Validate the structure after successful parsing
-      if (!parsed.credentials || !Array.isArray(parsed.credentials)) {
+      if (typeof parsed !== "object" || parsed === null) {
         throw new Error("Invalid credentials data structure");
       }
       
-      return parsed as CredentialStorage;
+      const data = parsed as Record<string, unknown>;
+      if (!data.credentials || !Array.isArray(data.credentials)) {
+        throw new Error("Invalid credentials data structure");
+      }
+      
+      return data as unknown as CredentialStorage;
     } catch (error) {
       // Re-throw with context
       if (error instanceof Error) {
