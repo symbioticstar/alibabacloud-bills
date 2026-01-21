@@ -64,6 +64,23 @@ const getBillingCycleParts = (cycle: string) => {
 
 const pad2 = (value: number) => String(value).padStart(2, "0");
 
+const formatBillingDate = (date: Date) => {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(
+    date.getDate()
+  )}`;
+};
+
+const isDateInBillingCycle = (date: Date, cycle: string) => {
+  const parts = getBillingCycleParts(cycle);
+  if (!parts) {
+    return false;
+  }
+  return (
+    date.getFullYear() === Number(parts.year) &&
+    date.getMonth() + 1 === Number(parts.month)
+  );
+};
+
 const formatDateTime = (value?: string | number | Date | null) => {
   if (!value) {
     return "-";
@@ -179,60 +196,53 @@ type InstanceBillItem = {
   deductedByCoupons?: number;
   servicePeriod?: string | number;
   servicePeriodUnit?: string;
+  billingDate?: string;
 };
 
-const SECONDS_PER_DAY = 24 * 60 * 60;
-
-const getServicePeriodSeconds = (item: InstanceBillItem) => {
-  const rawValue = item.servicePeriod;
-  if (rawValue === null || rawValue === undefined || rawValue === "") {
-    return null;
+const getInstanceKey = (item: InstanceBillItem) => {
+  const instanceId = item.instanceID?.trim();
+  if (instanceId) {
+    return instanceId;
   }
-
-  const numericValue =
-    typeof rawValue === "number" ? rawValue : Number(rawValue);
-  if (!Number.isFinite(numericValue) || numericValue <= 0) {
-    return null;
-  }
-
-  const unit = (item.servicePeriodUnit ?? "").trim();
-  if (!unit) {
-    return numericValue;
-  }
-
-  if (unit === "秒" || unit.toLowerCase() === "s") {
-    return numericValue;
-  }
-  if (unit === "分钟" || unit.toLowerCase() === "min") {
-    return numericValue * 60;
-  }
-  if (unit === "小时" || unit.toLowerCase() === "h") {
-    return numericValue * 60 * 60;
-  }
-  if (unit === "天" || unit.toLowerCase() === "d") {
-    return numericValue * SECONDS_PER_DAY;
-  }
-
-  return null;
+  const productName = item.productName?.trim() ?? "";
+  const productDetail = item.productDetail?.trim() ?? "";
+  return `${productName}::${productDetail}`;
 };
 
-const getDailyPrice = (item: InstanceBillItem) => {
+const getAfterDiscountAmount = (item: InstanceBillItem) => {
   const amount = item.afterDiscountAmount;
-  if (amount === null || amount === undefined || !Number.isFinite(amount)) {
+  if (amount === null || amount === undefined || amount === "") {
     return null;
   }
-
-  const periodSeconds = getServicePeriodSeconds(item);
-  if (!periodSeconds) {
+  const numericAmount = typeof amount === "number" ? amount : Number(amount);
+  if (!Number.isFinite(numericAmount)) {
     return null;
   }
+  return numericAmount;
+};
 
-  const days = periodSeconds / SECONDS_PER_DAY;
-  if (!Number.isFinite(days) || days <= 0) {
-    return null;
-  }
+const buildInstanceAmountMap = (items: InstanceBillItem[]) => {
+  const amounts = new Map<string, number>();
+  items.forEach((item) => {
+    const amount = getAfterDiscountAmount(item);
+    if (amount === null) {
+      return;
+    }
+    const key = getInstanceKey(item);
+    const current = amounts.get(key) ?? 0;
+    amounts.set(key, current + amount);
+  });
+  return amounts;
+};
 
-  return amount / days;
+const sumAmountMap = (amounts: Map<string, number>) => {
+  let total = 0;
+  amounts.forEach((value) => {
+    if (Number.isFinite(value)) {
+      total += value;
+    }
+  });
+  return total;
 };
 
 type InstanceBillData = {
@@ -294,6 +304,16 @@ export default function Home() {
     ResourcePackageInstance[]
   >([]);
   const [instanceBills, setInstanceBills] = useState<InstanceBillItem[]>([]);
+  const [todayInstanceBills, setTodayInstanceBills] = useState<
+    InstanceBillItem[]
+  >([]);
+  const [yesterdayInstanceBills, setYesterdayInstanceBills] = useState<
+    InstanceBillItem[]
+  >([]);
+  const [dailyBillDates, setDailyBillDates] = useState<{
+    today: string | null;
+    yesterday: string | null;
+  }>({ today: null, yesterday: null });
   const loadCashCouponsRef = useRef<() => Promise<void>>(
     () => Promise.resolve()
   );
@@ -498,16 +518,60 @@ export default function Home() {
     setAuthErrors((prev) => ({ ...prev, bills: false }));
 
     try {
-      const data = await requestJson<ApiResponse<InstanceBillData>>(
-        "/api/billing/instance-bill",
-        {
-          ...basePayload,
-          billingCycle,
-        }
-      );
+      const now = new Date();
+      const yesterday = new Date(now);
+      yesterday.setDate(now.getDate() - 1);
 
-      const items = data.data?.items ?? [];
-      setInstanceBills(items);
+      const todayBillingDate = isDateInBillingCycle(now, billingCycle)
+        ? formatBillingDate(now)
+        : null;
+      const yesterdayBillingDate = isDateInBillingCycle(yesterday, billingCycle)
+        ? formatBillingDate(yesterday)
+        : null;
+
+      const fetchInstanceBills = async ({
+        granularity,
+        billingDate,
+      }: {
+        granularity: "MONTHLY" | "DAILY";
+        billingDate?: string | null;
+      }) => {
+        const data = await requestJson<ApiResponse<InstanceBillData>>(
+          "/api/billing/instance-bill",
+          {
+            ...basePayload,
+            billingCycle,
+            granularity,
+            billingDate: billingDate ?? undefined,
+          }
+        );
+
+        return data.data?.items ?? [];
+      };
+
+      const [monthlyItems, todayItems, yesterdayItems] = await Promise.all([
+        fetchInstanceBills({ granularity: "MONTHLY" }),
+        todayBillingDate
+          ? fetchInstanceBills({
+              granularity: "DAILY",
+              billingDate: todayBillingDate,
+            })
+          : Promise.resolve([]),
+        yesterdayBillingDate
+          ? fetchInstanceBills({
+              granularity: "DAILY",
+              billingDate: yesterdayBillingDate,
+            })
+          : Promise.resolve([]),
+      ]);
+
+      setInstanceBills(monthlyItems);
+      setTodayInstanceBills(todayItems);
+      setYesterdayInstanceBills(yesterdayItems);
+      setDailyBillDates({
+        today: todayBillingDate,
+        yesterday: yesterdayBillingDate,
+      });
     } catch (error) {
       const isAuthError = (error as Error & { isAuthError?: boolean }).isAuthError;
       setAuthErrors((prev) => ({ ...prev, bills: !!isAuthError }));
@@ -526,16 +590,8 @@ export default function Home() {
     return instanceBills
       .map((item, index) => ({ item, index }))
       .sort((a, b) => {
-        const aValue =
-          typeof a.item.afterDiscountAmount === "number" &&
-          Number.isFinite(a.item.afterDiscountAmount)
-            ? a.item.afterDiscountAmount
-            : null;
-        const bValue =
-          typeof b.item.afterDiscountAmount === "number" &&
-          Number.isFinite(b.item.afterDiscountAmount)
-            ? b.item.afterDiscountAmount
-            : null;
+        const aValue = getAfterDiscountAmount(a.item);
+        const bValue = getAfterDiscountAmount(b.item);
 
         if (aValue === null && bValue === null) {
           return a.index - b.index;
@@ -556,34 +612,38 @@ export default function Home() {
       .map(({ item }) => item);
   }, [instanceBills, afterDiscountSort]);
 
-  const billTotals = useMemo(() => {
-    return instanceBills.reduce(
-      (totals, item) => {
-        const dailyPrice = getDailyPrice(item) ?? 0;
-        const afterDiscount =
-          typeof item.afterDiscountAmount === "number" &&
-          Number.isFinite(item.afterDiscountAmount)
-            ? item.afterDiscountAmount
-            : 0;
-        const coupon =
-          typeof item.deductedByCoupons === "number" &&
-          Number.isFinite(item.deductedByCoupons)
-            ? item.deductedByCoupons
-            : 0;
+  const todayBillAmounts = useMemo(
+    () => buildInstanceAmountMap(todayInstanceBills),
+    [todayInstanceBills]
+  );
+  const yesterdayBillAmounts = useMemo(
+    () => buildInstanceAmountMap(yesterdayInstanceBills),
+    [yesterdayInstanceBills]
+  );
 
-        return {
-          daily: totals.daily + dailyPrice,
-          afterDiscount: totals.afterDiscount + afterDiscount,
-          coupon: totals.coupon + coupon,
-        };
-      },
-      {
-        daily: 0,
-        afterDiscount: 0,
-        coupon: 0,
-      }
-    );
-  }, [instanceBills]);
+  const billTotals = useMemo(() => {
+    const monthTotal = instanceBills.reduce((total, item) => {
+      const amount = getAfterDiscountAmount(item);
+      return total + (amount ?? 0);
+    }, 0);
+    const todayTotal = dailyBillDates.today
+      ? sumAmountMap(todayBillAmounts)
+      : null;
+    const yesterdayTotal = dailyBillDates.yesterday
+      ? sumAmountMap(yesterdayBillAmounts)
+      : null;
+
+    return {
+      month: monthTotal,
+      today: todayTotal,
+      yesterday: yesterdayTotal,
+    };
+  }, [
+    instanceBills,
+    todayBillAmounts,
+    yesterdayBillAmounts,
+    dailyBillDates,
+  ]);
 
   const handleBillingYearChange = (value: string) => {
     const normalized = value.replace(/\D/g, "").slice(0, 4);
@@ -873,7 +933,8 @@ export default function Home() {
                     <TableRow>
                       <TableHead>产品</TableHead>
                       <TableHead>实例标识</TableHead>
-                      <TableHead>每日价格</TableHead>
+                      <TableHead>今日消费</TableHead>
+                      <TableHead>昨日消费</TableHead>
                       <TableHead>
                         <Button
                           type="button"
@@ -885,47 +946,56 @@ export default function Home() {
                               prev === "desc" ? "asc" : "desc"
                             )
                           }
-                          title={`按折后价${afterDiscountSort === "desc" ? "降序" : "升序"}排序`}
+                          title={`按本月消费${afterDiscountSort === "desc" ? "降序" : "升序"}排序`}
                         >
-                          折后价
+                          本月消费
                           <span className="text-xs text-muted-foreground">
                             {afterDiscountSort === "desc" ? "降序" : "升序"}
                           </span>
                         </Button>
                       </TableHead>
-                      <TableHead>优惠券优惠</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {sortedInstanceBills.length ? (
-                      sortedInstanceBills.map((item, index) => (
-                        <TableRow
-                          key={`bill-${index}`}
-                        >
-                          <TableCell>
-                            <div className="space-y-1">
-                              <div>{item.productName ?? "-"}</div>
-                              <div className="text-xs text-muted-foreground">
-                                {item.productDetail ?? "-"}
+                      sortedInstanceBills.map((item, index) => {
+                        const instanceKey = getInstanceKey(item);
+                        const todayAmount = dailyBillDates.today
+                          ? todayBillAmounts.get(instanceKey) ?? 0
+                          : null;
+                        const yesterdayAmount = dailyBillDates.yesterday
+                          ? yesterdayBillAmounts.get(instanceKey) ?? 0
+                          : null;
+
+                        return (
+                          <TableRow
+                            key={`bill-${index}`}
+                          >
+                            <TableCell>
+                              <div className="space-y-1">
+                                <div>{item.productName ?? "-"}</div>
+                                <div className="text-xs text-muted-foreground">
+                                  {item.productDetail ?? "-"}
+                                </div>
                               </div>
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <div className="max-w-[200px] truncate font-mono text-xs" title={item.instanceID ?? "-"}>
-                              {item.instanceID ?? "-"}
-                            </div>
-                          </TableCell>
-                          <TableCell className="font-mono tabular-nums">
-                            {formatCurrency(getDailyPrice(item))}
-                          </TableCell>
-                          <TableCell className="font-mono tabular-nums">
-                            {formatCurrency(item.afterDiscountAmount)}
-                          </TableCell>
-                          <TableCell className="font-mono tabular-nums">
-                            {formatCurrency(item.deductedByCoupons)}
-                          </TableCell>
-                        </TableRow>
-                      ))
+                            </TableCell>
+                            <TableCell>
+                              <div className="max-w-[200px] truncate font-mono text-xs" title={item.instanceID ?? "-"}>
+                                {item.instanceID ?? "-"}
+                              </div>
+                            </TableCell>
+                            <TableCell className="font-mono tabular-nums">
+                              {formatCurrency(todayAmount)}
+                            </TableCell>
+                            <TableCell className="font-mono tabular-nums">
+                              {formatCurrency(yesterdayAmount)}
+                            </TableCell>
+                            <TableCell className="font-mono tabular-nums">
+                              {formatCurrency(item.afterDiscountAmount)}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })
                     ) : (
                       <TableRow>
                         <TableCell colSpan={5} className="text-muted-foreground">
@@ -937,12 +1007,15 @@ export default function Home() {
                   {instanceBills.length ? (
                     <TableFooter>
                       <TableRow>
-                        <TableCell colSpan={3}>合计</TableCell>
+                        <TableCell colSpan={2}>合计</TableCell>
                         <TableCell className="font-mono tabular-nums">
-                          {formatCurrency(billTotals.afterDiscount)}
+                          {formatCurrency(billTotals.today)}
                         </TableCell>
                         <TableCell className="font-mono tabular-nums">
-                          {formatCurrency(billTotals.coupon)}
+                          {formatCurrency(billTotals.yesterday)}
+                        </TableCell>
+                        <TableCell className="font-mono tabular-nums">
+                          {formatCurrency(billTotals.month)}
                         </TableCell>
                       </TableRow>
                     </TableFooter>

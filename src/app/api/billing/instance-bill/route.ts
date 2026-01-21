@@ -11,6 +11,8 @@ type InstanceBillRequestBody = {
   accessKeySecret?: string;
   regionId?: string;
   billingCycle?: string;
+  granularity?: "MONTHLY" | "DAILY";
+  billingDate?: string;
 };
 
 export async function POST(request: Request) {
@@ -41,8 +43,18 @@ export async function POST(request: Request) {
 
     const billingCycle = body.billingCycle?.trim() || getCurrentBillingCycle();
 
+    const granularity =
+      body.granularity === "DAILY" || body.granularity === "MONTHLY"
+        ? body.granularity
+        : undefined;
+    const billingDate = body.billingDate?.trim() || undefined;
+
     const response = await client.describeInstanceBill(
-      buildInstanceBillRequest(billingCycle)
+      buildInstanceBillRequest({
+        billingCycle,
+        granularity,
+        billingDate,
+      })
     );
 
     return NextResponse.json({

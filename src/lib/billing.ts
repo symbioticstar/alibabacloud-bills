@@ -56,14 +56,30 @@ export const buildResourcePackageRequest = (): QueryResourcePackageInstancesRequ
   });
 };
 
-export const buildInstanceBillRequest = (
-  billingCycle: string
-): DescribeInstanceBillRequest => {
-  return new DescribeInstanceBillRequest({
+export type InstanceBillGranularity = "MONTHLY" | "DAILY";
+
+export type InstanceBillRequestOptions = {
+  billingCycle: string;
+  granularity?: InstanceBillGranularity;
+  billingDate?: string;
+};
+
+export const buildInstanceBillRequest = ({
+  billingCycle,
+  granularity = "MONTHLY",
+  billingDate,
+}: InstanceBillRequestOptions): DescribeInstanceBillRequest => {
+  const payload: Record<string, unknown> = {
     billingCycle,
-    granularity: "MONTHLY",
+    granularity,
     maxResults: 100,
-  });
+  };
+
+  if (billingDate) {
+    payload.billingDate = billingDate;
+  }
+
+  return new DescribeInstanceBillRequest(payload);
 };
 
 export const extractBillingError = (error: unknown): BillingErrorPayload => {
